@@ -2,7 +2,7 @@ name: Deploy Flutter to GitHub Pages
 
 on:
   push:
-    branches: [ master ] # или main
+    branches: [ master ] # Если ваша ветка называется main, замените на main
   workflow_dispatch:
 
 permissions:
@@ -27,9 +27,11 @@ jobs:
           channel: stable
 
       - name: Install dependencies
+        working-directory: myapp   # <-- Убедитесь, что папка называется myapp
         run: flutter pub get
 
       - name: Build web
+        working-directory: myapp   # <-- Убедитесь, что папка называется myapp
         run: flutter build web --release --base-href /flutter/
 
       - name: Setup Pages
@@ -38,10 +40,10 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: build/web # Путь к собранным файлам Flutter
+          path: myapp/build/web     # <-- Убедитесь, что папка называется myapp
 
   deploy:
-    needs: build # <-- Ключевой момент: ждём завершения сборки
+    needs: build
     runs-on: ubuntu-latest
     environment:
       name: github-pages
