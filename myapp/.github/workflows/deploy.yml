@@ -34,7 +34,7 @@ jobs:
 
       - name: Build web
         # Важно: замените /flutter/ на имя вашего репозитория
-        run: flutter build web --release --base-href /flutter/
+        run: flutter build web --release --base-href flutter
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
