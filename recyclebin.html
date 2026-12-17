@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>Firebase Auth Demo - Love U Yulia</title>
+    <title>Firebase Realtime Database Demo</title>
     <style>
         body { font-family: sans-serif; max-width: 400px; margin: 30px auto; padding: 20px; }
         input, button { width: 100%; padding: 10px; margin: 5px 0; box-sizing: border-box; }
@@ -30,13 +30,13 @@
         <button id="btnLogout">Выйти</button>
         
         <div class="box">
-            <p>Список пользователей (Firestore):</p>
+            <p>Список пользователей (Realtime DB):</p>
             <div id="listContent">Загрузка...</div>
         </div>
 
-        <!-- Раздел Корзины -->
+        <!-- Раздел Корзины в RTDB -->
         <div class="box" style="border-color: #f44336;">
-            <p><strong>🗑️ Корзина (Recycle Bin):</strong></p>
+            <p><strong>🗑️ Корзина (Realtime DB):</strong></p>
             <input type="text" id="binInput" placeholder="Что отправить в корзину?">
             <button id="btnAddToBin" style="background: #f44336; color: white; border: none; cursor: pointer;">Добавить</button>
             <div id="binContent" style="margin-top: 10px;">Загрузка...</div>
@@ -46,11 +46,13 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
         import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, GithubAuthProvider, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-        import { getFirestore, collection, getDocs, doc, setDoc, serverTimestamp, addDoc, onSnapshot, deleteDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        // Импорт методов Realtime Database
+        import { getDatabase, ref, set, push, onValue, remove, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-database.js";
 
         const firebaseConfig = {
             apiKey: "AIzaSyARPH2T_qP3gIrdYIVs1bcFlu7Kqql2AYk",
             authDomain: "mobibilka-6f8ca.firebaseapp.com",
+            databaseURL: "https://mobibilka-6f8ca-default-rtdb.firebaseio.com", // Ссылка на вашу RTDB
             projectId: "mobibilka-6f8ca",
             storageBucket: "mobibilka-6f8ca.firebasestorage.app",
             messagingSenderId: "239638994105",
@@ -59,7 +61,7 @@
 
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
-        const db = getFirestore(app);
+        const rtdb = getDatabase(app); // Инициализируем RTDB
 
         const authForm = document.getElementById('authForm');
         const loggedIn = document.getElementById('loggedIn');
@@ -77,7 +79,11 @@
         document.getElementById('btnRegister').onclick = async () => {
             try {
                 const userCred = await createUserWithEmailAndPassword(auth, email.value, password.value);
-                await setDoc(doc(db, "users", userCred.user.uid), { email: email.value, uid: userCred.user.uid, createdAt: serverTimestamp() });
+                // Записываем пользователя в узел "users"
+                await set(ref(rtdb, 'users/' + userCred.user.uid), {
+                    email: email.value,
+                    uid: userCred.user.uid
+                });
             } catch (e) { errorMsg.textContent = e.message; }
         };
 
@@ -89,48 +95,56 @@
             if (user) {
                 authForm.classList.add('hidden'); loggedIn.classList.remove('hidden');
                 userDisplay.textContent = user.email || user.uid;
-                loadUserList();
+                listenToUsers();
                 listenToRecycleBin();
             } else {
                 authForm.classList.remove('hidden'); loggedIn.classList.add('hidden');
             }
         });
 
-        async function loadUserList() {
-            try {
-                const snap = await getDocs(collection(db, "users"));
+        // Чтение списка пользователей из RTDB в реальном времени
+        function listenToUsers() {
+            onValue(ref(rtdb, 'users'), (snap) => {
                 let html = "";
-                snap.forEach(d => html += `<div>📧 ${d.data().email || 'Нет email'}</div>`);
-                listContent.innerHTML = html || "Пусто";
-            } catch (e) { listContent.innerHTML = "Ошибка: " + e.message; }
+                snap.forEach(child => {
+                    html += `<div>📧 ${child.val().email || 'Нет email'}</div>`;
+                });
+                listContent.innerHTML = html || "Список пуст";
+            });
         }
 
-        // Запись в корзину
+        // Запись элемента в "recyclebin"
         btnAddToBin.onclick = async () => {
             const text = binInput.value.trim();
             if (!text) return;
             try {
-                await addDoc(collection(db, "recyclebin"), { name: text, deletedAt: serverTimestamp(), by: auth.currentUser?.email || "anon" });
+                await push(ref(rtdb, 'recyclebin'), {
+                    name: text,
+                    deletedAt: serverTimestamp(),
+                    by: auth.currentUser?.email || "anon"
+                });
                 binInput.value = "";
             } catch (e) { alert(e.message); }
         };
 
-        // Чтение из корзины в реальном времени
+        // Чтение элементов из "recyclebin"
         function listenToRecycleBin() {
-            onSnapshot(collection(db, "recyclebin"), (snap) => {
+            onValue(ref(rtdb, 'recyclebin'), (snap) => {
                 let html = "";
-                snap.forEach(d => {
-                    const data = d.data();
-                    html += `<div class="bin-item"><span>🗑️ ${data.name}</span><button class="btn-del" data-id="${d.id}">Удалить</button></div>`;
+                snap.forEach(child => {
+                    const data = child.val();
+                    html += `<div class="bin-item"><span>🗑️ ${data.name}</span><button class="btn-del" data-id="${child.key}">Удалить</button></div>`;
                 });
                 binContent.innerHTML = html || "Корзина пуста";
             });
         }
 
-        // Удаление из корзины
+        // Полное удаление элемента из "recyclebin"
         binContent.onclick = async (e) => {
             if (e.target.classList.contains('btn-del')) {
-                try { await deleteDoc(doc(db, "recyclebin", e.target.dataset.id)); } catch (e) { alert(e.message); }
+                try {
+                    await remove(ref(rtdb, 'recyclebin/' + e.target.dataset.id));
+                } catch (e) { alert(e.message); }
             }
         };
     </script>
