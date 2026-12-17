@@ -1,23 +1,19 @@
-doctype html
 <!DOCTYPE html>
-<html lang="zh">
+<html lang="ru">
 <head>
     <meta charset="UTF-8">
     <title>Firebase Auth Demo - Love U Yulia</title>
     <style>
-        body { font-family: sans-serif; max-width: 400px; margin: 50px auto; padding: 20px; }
+        body { font-family: sans-serif; max-width: 400px; margin: 30px auto; padding: 20px; }
         input, button { width: 100%; padding: 10px; margin: 5px 0; box-sizing: border-box; }
         .hidden { display: none; }
-        #userList { margin-top: 20px; border: 1px solid #ccc; padding: 10px; max-height: 300px; overflow-y: auto; }
-        .user-item { padding: 5px; border-bottom: 1px solid #eee; font-size: 12px; }
-        .error { color: red; font-size: 12px; }
+        .box { margin-top: 20px; border: 1px solid #ccc; padding: 10px; max-height: 200px; overflow-y: auto; }
+        .bin-item { display: flex; justify-content: space-between; align-items: center; padding: 5px; border-bottom: 1px solid #eee; font-size: 12px; }
+        .btn-del { width: auto; padding: 2px 8px; margin: 0; background: #f44336; color: white; border: none; cursor: pointer; border-radius: 3px; }
     </style>
 </head>
 <body>
-
     <h3>Добро пожаловать</h3>
-
-    <!-- Форма входа/регистрации -->
     <div id="authForm">
         <input type="email" id="email" placeholder="Email">
         <input type="password" id="password" placeholder="Пароль">
@@ -26,39 +22,32 @@ doctype html
         <hr>
         <button id="btnGoogle">Войти через Google</button>
         <button id="btnGithub">Войти через GitHub</button>
-        <p id="errorMsg" class="error"></p>
+        <p id="errorMsg" style="color: red; font-size: 12px;"></p>
     </div>
 
-    <!-- Область статуса входа -->
     <div id="loggedIn" class="hidden">
         <p>Вы вошли как: <strong id="userDisplay"></strong></p>
         <button id="btnLogout">Выйти</button>
         
-        <!-- Список пользователей (здесь будут отображаться данные из Firestore) -->
-        <div id="userList">
-            <p>Список пользователей (синхронизируется с Firestore):</p>
+        <div class="box">
+            <p>Список пользователей (Firestore):</p>
             <div id="listContent">Загрузка...</div>
+        </div>
+
+        <!-- Раздел Корзины -->
+        <div class="box" style="border-color: #f44336;">
+            <p><strong>🗑️ Корзина (Recycle Bin):</strong></p>
+            <input type="text" id="binInput" placeholder="Что отправить в корзину?">
+            <button id="btnAddToBin" style="background: #f44336; color: white; border: none; cursor: pointer;">Добавить</button>
+            <div id="binContent" style="margin-top: 10px;">Загрузка...</div>
         </div>
     </div>
 
     <script type="module">
-        // 1. Импорт Firebase SDK
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
-        import { 
-            getAuth, 
-            signInWithEmailAndPassword, 
-            createUserWithEmailAndPassword, 
-            signInWithPopup, 
-            GoogleAuthProvider, 
-            GithubAuthProvider, 
-            signOut, 
-            onAuthStateChanged 
-        } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-        
-        // Импорт Firestore для решения проблемы со списком (см. объяснение ниже)
-        import { getFirestore, collection, getDocs, doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, GithubAuthProvider, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getFirestore, collection, getDocs, doc, setDoc, serverTimestamp, addDoc, onSnapshot, deleteDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
-        // 2. Вставьте сюда ВАШУ конфигурацию Firebase
         const firebaseConfig = {
             apiKey: "AIzaSyARPH2T_qP3gIrdYIVs1bcFlu7Kqql2AYk",
             authDomain: "mobibilka-6f8ca.firebaseapp.com",
@@ -68,90 +57,82 @@ doctype html
             appId: "1:239638994105:web:a242fd74eedac97dbb4f68"
         };
 
-        // 3. Инициализация
         const app = initializeApp(firebaseConfig);
         const auth = getAuth(app);
-        const db = getFirestore(app); // Для работы со списком
+        const db = getFirestore(app);
 
-        // 4. Получение элементов DOM
         const authForm = document.getElementById('authForm');
         const loggedIn = document.getElementById('loggedIn');
         const errorMsg = document.getElementById('errorMsg');
         const userDisplay = document.getElementById('userDisplay');
         const listContent = document.getElementById('listContent');
+        const binInput = document.getElementById('binInput');
+        const btnAddToBin = document.getElementById('btnAddToBin');
+        const binContent = document.getElementById('binContent');
 
-        // 5. Функции аутентификации
-        // Вход
         document.getElementById('btnLogin').onclick = () => {
-            const email = document.getElementById('email').value;
-            const password = document.getElementById('password').value;
-            signInWithEmailAndPassword(auth, email, password)
-                .catch(e => errorMsg.textContent = e.message);
+            signInWithEmailAndPassword(auth, email.value, password.value).catch(e => errorMsg.textContent = e.message);
         };
 
-        // Регистрация (с автоматической записью в Firestore)
         document.getElementById('btnRegister').onclick = async () => {
-            const email = document.getElementById('email').value;
-            const password = document.getElementById('password').value;
             try {
-                const userCred = await createUserWithEmailAndPassword(auth, email, password);
-                // После успешной регистрации записываем данные в Firestore для списка
-                await setDoc(doc(db, "users", userCred.user.uid), {
-                    email: email,
-                    uid: userCred.user.uid,
-                    createdAt: serverTimestamp()
-                });
-                errorMsg.textContent = "Регистрация успешна!";
-            } catch (e) {
-                errorMsg.textContent = e.message;
-            }
+                const userCred = await createUserWithEmailAndPassword(auth, email.value, password.value);
+                await setDoc(doc(db, "users", userCred.user.uid), { email: email.value, uid: userCred.user.uid, createdAt: serverTimestamp() });
+            } catch (e) { errorMsg.textContent = e.message; }
         };
 
-        // Google
-        document.getElementById('btnGoogle').onclick = () => {
-            signInWithPopup(auth, new GoogleAuthProvider())
-                .catch(e => errorMsg.textContent = e.message);
-        };
-
-        // GitHub
-        document.getElementById('btnGithub').onclick = () => {
-            signInWithPopup(auth, new GithubAuthProvider())
-                .catch(e => errorMsg.textContent = e.message);
-        };
-
-        // Выход
+        document.getElementById('btnGoogle').onclick = () => signInWithPopup(auth, new GoogleAuthProvider()).catch(e => errorMsg.textContent = e.message);
+        document.getElementById('btnGithub').onclick = () => signInWithPopup(auth, new GithubAuthProvider()).catch(e => errorMsg.textContent = e.message);
         document.getElementById('btnLogout').onclick = () => signOut(auth);
 
-        // 6. Отслеживание состояния входа
         onAuthStateChanged(auth, (user) => {
             if (user) {
-                authForm.classList.add('hidden');
-                loggedIn.classList.remove('hidden');
-                userDisplay.textContent = user.email || user.displayName || user.uid;
-                
-                // Загрузка списка пользователей из Firestore
+                authForm.classList.add('hidden'); loggedIn.classList.remove('hidden');
+                userDisplay.textContent = user.email || user.uid;
                 loadUserList();
+                listenToRecycleBin();
             } else {
-                authForm.classList.remove('hidden');
-                loggedIn.classList.add('hidden');
-                listContent.innerHTML = "";
+                authForm.classList.remove('hidden'); loggedIn.classList.add('hidden');
             }
         });
 
-        // 7. Загрузка списка пользователей (из Firestore)
         async function loadUserList() {
             try {
-                const querySnapshot = await getDocs(collection(db, "users"));
+                const snap = await getDocs(collection(db, "users"));
                 let html = "";
-                querySnapshot.forEach((doc) => {
-                    const data = doc.data();
-                    html += `<div class="user-item">📧 ${data.email || 'Нет email'} (UID: ${data.uid.substring(0,6)}...)</div>`;
-                });
-                listContent.innerHTML = html || "Пока нет зарегистрированных пользователей.";
-            } catch (e) {
-                listContent.innerHTML = "Ошибка загрузки списка: " + e.message;
-            }
+                snap.forEach(d => html += `<div>📧 ${d.data().email || 'Нет email'}</div>`);
+                listContent.innerHTML = html || "Пусто";
+            } catch (e) { listContent.innerHTML = "Ошибка: " + e.message; }
         }
+
+        // Запись в корзину
+        btnAddToBin.onclick = async () => {
+            const text = binInput.value.trim();
+            if (!text) return;
+            try {
+                await addDoc(collection(db, "recyclebin"), { name: text, deletedAt: serverTimestamp(), by: auth.currentUser?.email || "anon" });
+                binInput.value = "";
+            } catch (e) { alert(e.message); }
+        };
+
+        // Чтение из корзины в реальном времени
+        function listenToRecycleBin() {
+            onSnapshot(collection(db, "recyclebin"), (snap) => {
+                let html = "";
+                snap.forEach(d => {
+                    const data = d.data();
+                    html += `<div class="bin-item"><span>🗑️ ${data.name}</span><button class="btn-del" data-id="${d.id}">Удалить</button></div>`;
+                });
+                binContent.innerHTML = html || "Корзина пуста";
+            });
+        }
+
+        // Удаление из корзины
+        binContent.onclick = async (e) => {
+            if (e.target.classList.contains('btn-del')) {
+                try { await deleteDoc(doc(db, "recyclebin", e.target.dataset.id)); } catch (e) { alert(e.message); }
+            }
+        };
     </script>
 </body>
 </html>
