@@ -1,0 +1,157 @@
+doctype html
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>Firebase Auth Demo - Love U Yulia</title>
+    <style>
+        body { font-family: sans-serif; max-width: 400px; margin: 50px auto; padding: 20px; }
+        input, button { width: 100%; padding: 10px; margin: 5px 0; box-sizing: border-box; }
+        .hidden { display: none; }
+        #userList { margin-top: 20px; border: 1px solid #ccc; padding: 10px; max-height: 300px; overflow-y: auto; }
+        .user-item { padding: 5px; border-bottom: 1px solid #eee; font-size: 12px; }
+        .error { color: red; font-size: 12px; }
+    </style>
+</head>
+<body>
+
+    <h3>Добро пожаловать</h3>
+
+    <!-- Форма входа/регистрации -->
+    <div id="authForm">
+        <input type="email" id="email" placeholder="Email">
+        <input type="password" id="password" placeholder="Пароль">
+        <button id="btnLogin">Войти</button>
+        <button id="btnRegister">Зарегистрироваться</button>
+        <hr>
+        <button id="btnGoogle">Войти через Google</button>
+        <button id="btnGithub">Войти через GitHub</button>
+        <p id="errorMsg" class="error"></p>
+    </div>
+
+    <!-- Область статуса входа -->
+    <div id="loggedIn" class="hidden">
+        <p>Вы вошли как: <strong id="userDisplay"></strong></p>
+        <button id="btnLogout">Выйти</button>
+        
+        <!-- Список пользователей (здесь будут отображаться данные из Firestore) -->
+        <div id="userList">
+            <p>Список пользователей (синхронизируется с Firestore):</p>
+            <div id="listContent">Загрузка...</div>
+        </div>
+    </div>
+
+    <script type="module">
+        // 1. Импорт Firebase SDK
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { 
+            getAuth, 
+            signInWithEmailAndPassword, 
+            createUserWithEmailAndPassword, 
+            signInWithPopup, 
+            GoogleAuthProvider, 
+            GithubAuthProvider, 
+            signOut, 
+            onAuthStateChanged 
+        } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        
+        // Импорт Firestore для решения проблемы со списком (см. объяснение ниже)
+        import { getFirestore, collection, getDocs, doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        // 2. Вставьте сюда ВАШУ конфигурацию Firebase
+        const firebaseConfig = {
+            apiKey: "AIzaSyARPH2T_qP3gIrdYIVs1bcFlu7Kqql2AYk",
+            authDomain: "mobibilka-6f8ca.firebaseapp.com",
+            projectId: "mobibilka-6f8ca",
+            storageBucket: "mobibilka-6f8ca.firebasestorage.app",
+            messagingSenderId: "239638994105",
+            appId: "1:239638994105:web:a242fd74eedac97dbb4f68"
+        };
+
+        // 3. Инициализация
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app); // Для работы со списком
+
+        // 4. Получение элементов DOM
+        const authForm = document.getElementById('authForm');
+        const loggedIn = document.getElementById('loggedIn');
+        const errorMsg = document.getElementById('errorMsg');
+        const userDisplay = document.getElementById('userDisplay');
+        const listContent = document.getElementById('listContent');
+
+        // 5. Функции аутентификации
+        // Вход
+        document.getElementById('btnLogin').onclick = () => {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            signInWithEmailAndPassword(auth, email, password)
+                .catch(e => errorMsg.textContent = e.message);
+        };
+
+        // Регистрация (с автоматической записью в Firestore)
+        document.getElementById('btnRegister').onclick = async () => {
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            try {
+                const userCred = await createUserWithEmailAndPassword(auth, email, password);
+                // После успешной регистрации записываем данные в Firestore для списка
+                await setDoc(doc(db, "users", userCred.user.uid), {
+                    email: email,
+                    uid: userCred.user.uid,
+                    createdAt: serverTimestamp()
+                });
+                errorMsg.textContent = "Регистрация успешна!";
+            } catch (e) {
+                errorMsg.textContent = e.message;
+            }
+        };
+
+        // Google
+        document.getElementById('btnGoogle').onclick = () => {
+            signInWithPopup(auth, new GoogleAuthProvider())
+                .catch(e => errorMsg.textContent = e.message);
+        };
+
+        // GitHub
+        document.getElementById('btnGithub').onclick = () => {
+            signInWithPopup(auth, new GithubAuthProvider())
+                .catch(e => errorMsg.textContent = e.message);
+        };
+
+        // Выход
+        document.getElementById('btnLogout').onclick = () => signOut(auth);
+
+        // 6. Отслеживание состояния входа
+        onAuthStateChanged(auth, (user) => {
+            if (user) {
+                authForm.classList.add('hidden');
+                loggedIn.classList.remove('hidden');
+                userDisplay.textContent = user.email || user.displayName || user.uid;
+                
+                // Загрузка списка пользователей из Firestore
+                loadUserList();
+            } else {
+                authForm.classList.remove('hidden');
+                loggedIn.classList.add('hidden');
+                listContent.innerHTML = "";
+            }
+        });
+
+        // 7. Загрузка списка пользователей (из Firestore)
+        async function loadUserList() {
+            try {
+                const querySnapshot = await getDocs(collection(db, "users"));
+                let html = "";
+                querySnapshot.forEach((doc) => {
+                    const data = doc.data();
+                    html += `<div class="user-item">📧 ${data.email || 'Нет email'} (UID: ${data.uid.substring(0,6)}...)</div>`;
+                });
+                listContent.innerHTML = html || "Пока нет зарегистрированных пользователей.";
+            } catch (e) {
+                listContent.innerHTML = "Ошибка загрузки списка: " + e.message;
+            }
+        }
+    </script>
+</body>
+</html>
